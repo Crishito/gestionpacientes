@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de Pacientes (Frontend Bootstrap 5)</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+    <style>
+        .form-control {
+            border: 2px solid #ced4da; /* Borde gris más visible */
+        }
+        .form-control:focus {
+            border-color: #007bff; /* Borde azul al enfocar */
+            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+        }
+    </style>
+</head>
+<body class="bg-light">
+
+<div id="app" class="container mt-5">
+    <div class="card shadow-lg">
+        <div class="card-header bg-primary text-white">
+            <h1 class="mb-0">🏥 Sistema de Gestión de Pacientes</h1>
+        </div>
+        <div class="card-body">
+
+            <h2 v-if="isEditing" class="border-bottom pb-2 mb-3 text-info">📝 Editar Paciente (ID: {{ paciente.id }})</h2>
+            <h2 v-else class="border-bottom pb-2 mb-3 text-success">Registrar Nuevo Paciente</h2>
+
+            <div v-if="globalMessage" :class="['alert', 'alert-' + globalMessageType, 'fade', 'show']" role="alert">
+                {{ globalMessage }}
+            </div>
+
+            <form @submit.prevent="guardarPaciente" class="mb-5 p-3 border rounded bg-white">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="cedula" class="form-label fw-bold">Cédula (Solo en Creación):</label>
+                            <input type="text" id="cedula"
+                                   v-model.trim="paciente.cedula"
+                                   :disabled="isEditing"
+                                   :class="['form-control', {'is-invalid': backendErrors.cedula}]"
+                                   placeholder="Cédula Ecuatoriana (10 dígitos)">
+                            <div v-if="backendErrors.cedula" class="invalid-feedback">{{ backendErrors.cedula }}</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="nombre" class="form-label fw-bold">Nombre:</label>
+                            <input type="text" id="nombre"
+                                   v-model.trim="paciente.nombre"
+                                   :class="['form-control', {'is-invalid': backendErrors.nombre}]"
+                                   placeholder="Nombre completo">
+                            <div v-if="backendErrors.nombre" class="invalid-feedback">{{ backendErrors.nombre }}</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="correo" class="form-label fw-bold">Correo:</label>
+                            <input type="email" id="correo"
+                                   v-model.trim="paciente.correo"
+                                   :class="['form-control', {'is-invalid': backendErrors.correo}]"
+                                   placeholder="ejemplo@dominio.com">
+                            <div v-if="backendErrors.correo" class="invalid-feedback">{{ backendErrors.correo }}</div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="edad" class="form-label fw-bold">Edad:</label>
+                            <input type="number" id="edad"
+                                   v-model.number="paciente.edad"
+                                   @keypress="isNumber($event)"
+                                   :class="['form-control', {'is-invalid': backendErrors.edad}]"
+                                   placeholder="Edad (ingrese solo números)">
+                            <div v-if="backendErrors.edad" class="invalid-feedback">{{ backendErrors.edad }}</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="direccion" class="form-label fw-bold">Dirección:</label>
+                            <input type="text" id="direccion"
+                                   v-model.trim="paciente.direccion"
+                                   :class="['form-control', {'is-invalid': backendErrors.direccion}]"
+                                   placeholder="Dirección de residencia">
+                            <div v-if="backendErrors.direccion" class="invalid-feedback">{{ backendErrors.direccion }}</div>
+                        </div>
+
+                        <div class="mt-4">
+                            <button type="submit" class="btn btn-primary me-2">{{ isEditing ? 'Actualizar Paciente' : 'Registrar Paciente' }}</button>
+                            <button v-if="isEditing" @click="cancelarEdicion" type="button" class="btn btn-danger">Cancelar Edición</button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <h2 class="border-bottom pb-2 mb-3 text-secondary mt-5">📋 Listado de Pacientes</h2>
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle">
+                    <thead class="table-dark">
+                    <tr>
+                        <th>ID</th>
+                        <th>Cédula</th>
+                        <th>Nombre</th>
+                        <th>Correo</th>
+                        <th>Edad</th>
+                        <th>Dirección</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="p in pacientes" :key="p.id">
+                        <td>{{ p.id }}</td>
+                        <td>{{ p.cedula }}</td>
+                        <td>{{ p.nombre }}</td>
+                        <td>{{ p.correo }}</td>
+                        <td>{{ p.edad }}</td>
+                        <td>{{ p.direccion }}</td>
+                        <td>
+                                <span :class="['badge', p.activo ? 'bg-success' : 'bg-danger']">
+                                    {{ p.activo ? 'ACTIVO' : 'INACTIVO' }}
+                                </span>
+                        </td>
+                        <td>
+                            <button @click="cargarParaEditar(p)" class="btn btn-warning btn-sm me-2">Editar</button>
+                            <button
+                                    @click="cambiarEstado(p.id, !p.activo)"
+                                    :class="['btn', p.activo ? 'btn-danger' : 'btn-success', 'btn-sm']">
+                                {{ p.activo ? 'Desactivar' : 'Activar' }}
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_URL = 'http://localhost:8080/sistemagestionpacientesapi/api/pacientes';
+
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+        setup() {
+            const pacientes = ref([]);
+            const pacienteDefault = {
+                id: null,
+                cedula: '',
+                nombre: '',
+                correo: '',
+                edad: null,
+                direccion: '',
+                activo: true
+            };
+            const paciente = ref({ ...pacienteDefault });
+            const isEditing = ref(false);
+
+            const globalMessage = ref('');
+            const globalMessageType = ref('');
+            const backendErrors = ref({});
+
+            // --- Nuevas funciones de validación de entrada ---
+            const isNumber = (evt) => {
+                // Permite números del 0 al 9, y teclas de control como borrar y flechas (si el campo es tipo text)
+                // Usando tipo="number" en HTML, esta restricción es principalmente redundante, pero actúa como fallback
+                evt = (evt) ? evt : window.event;
+                var charCode = (evt.which) ? evt.which : evt.keyCode;
+                if ((charCode > 31 && (charCode < 48 || charCode > 57))) {
+                    evt.preventDefault();
+                }
+                return true;
+            };
+
+            // --- Funciones de Utilidad ---
+            const mostrarMensajeGlobal = (msg, type = 'danger') => {
+                globalMessage.value = msg;
+                globalMessageType.value = type;
+                setTimeout(() => {
+                    globalMessage.value = '';
+                }, 5000);
+            };
+
+            const resetFormulario = () => {
+                paciente.value = { ...pacienteDefault };
+                isEditing.value = false;
+                backendErrors.value = {};
+                globalMessage.value = '';
+            };
+
+            const mapearErroresBackend = (errorString) => {
+                const errores = {};
+
+                // Estos textos deben coincidir con los errores que devuelve PacienteResource.java
+                const fieldMap = {
+                    "Cédula es obligatorio": "cedula",
+                    "Cédula Ecuatoriana Inválida": "cedula",
+                    "La cédula o correo ya está registrada": "cedula",
+                    "Nombre es obligatorio": "nombre",
+                    "Nombre solo debe contener letras": "nombre",
+                    "Correo es obligatorio": "correo",
+                    "Correo Electrónico es inválido": "correo",
+                    "Edad es obligatorio": "edad",
+                    "Dirección es obligatorio": "direccion"
+                };
+
+                let found = false;
+                for (const key in fieldMap) {
+                    if (errorString.includes(key)) {
+                        errores[fieldMap[key]] = errorString;
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found) {
+                    mostrarMensajeGlobal(errorString, 'danger');
+                    return {};
+                }
+                return errores;
+            };
+
+            // --- CRUD (Consumo de API) ---
+
+            const listarPacientes = async () => {
+                try {
+                    const response = await axios.get(API_URL);
+                    pacientes.value = response.data;
+                } catch (error) {
+                    console.error("Error al listar pacientes:", error);
+                    mostrarMensajeGlobal('Error al cargar la lista de pacientes. Revisar la conexión con el Backend.', 'danger');
+                }
+            };
+
+            const guardarPaciente = async () => {
+                backendErrors.value = {};
+                globalMessage.value = '';
+
+                try {
+                    let response;
+                    const dataToSend = { ...paciente.value };
+
+                    if (isEditing.value) {
+                        response = await axios.put(`${API_URL}/${dataToSend.id}`, dataToSend, {
+                            headers: { 'Content-Type': 'application/json' }
+                        });
+                        mostrarMensajeGlobal(`Paciente ${response.data.nombre} actualizado con éxito.`, 'success');
+                    } else {
+                        response = await axios.post(API_URL, dataToSend, {
+                            headers: { 'Content-Type': 'application/json' }
+                        });
+                        mostrarMensajeGlobal(`Ingreso Paciente: ${response.data.nombre} registrado con éxito.`, 'success');
+                    }
+
+                    resetFormulario();
+                    listarPacientes();
+
+                } catch (error) {
+                    console.error("Error al guardar paciente:", error.response);
+
+                    if (error.response && error.response.data && error.response.data.error) {
+                        const errorMsg = error.response.data.error;
+
+                        backendErrors.value = mapearErroresBackend(errorMsg);
+
+                    } else if (error.response) {
+                        mostrarMensajeGlobal(`Error ${error.response.status}: ${error.response.statusText}. Error de conexión o servidor.`, 'danger');
+                    } else {
+                        mostrarMensajeGlobal('Error de red al conectar con el servidor API. Revise la URL o si el servidor está activo.', 'danger');
+                    }
+                }
+            };
+
+            const cargarParaEditar = (p) => {
+                resetFormulario();
+                paciente.value = { ...p };
+                isEditing.value = true;
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            };
+
+            const cancelarEdicion = () => {
+                resetFormulario();
+            };
+
+            const cambiarEstado = async (id, nuevoEstado) => {
+                const url = `${API_URL}/${id}/toggle?activo=${nuevoEstado}`;
+
+                try {
+                    const response = await axios.put(url);
+
+                    const index = pacientes.value.findIndex(p => p.id === id);
+                    if (index !== -1) {
+                        pacientes.value[index] = response.data;
+                    }
+
+                    mostrarMensajeGlobal(`Estado del paciente ID ${id} cambiado a ${nuevoEstado ? 'ACTIVO' : 'INACTIVO'}.`, 'success');
+                } catch (error) {
+                    console.error("Error al cambiar estado:", error);
+                    let errorMsg = 'Error al cambiar el estado del paciente.';
+                    if (error.response && error.response.data && error.response.data.error) {
+                        errorMsg = error.response.data.error;
+                    }
+                    mostrarMensajeGlobal(errorMsg, 'danger');
+                }
+            };
+
+
+            onMounted(() => {
+                listarPacientes();
+            });
+
+            // Retornar la nueva función isNumber
+            return {
+                pacientes,
+                paciente,
+                isEditing,
+                globalMessage,
+                globalMessageType,
+                backendErrors,
+                isNumber, // <--- Nueva función para la restricción de entrada
+                guardarPaciente,
+                cargarParaEditar,
+                cancelarEdicion,
+                cambiarEstado
+            };
+        }
+    }).mount('#app');
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
